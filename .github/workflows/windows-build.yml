@@ -1,0 +1,60 @@
+name: Windows build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows x64
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.0
+          target: x86_64-pc-windows-msvc
+
+      - name: Build editor and synthesis CLI
+        run: cargo build --locked --release --bins --target x86_64-pc-windows-msvc
+
+      - name: Package Windows executables
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dist = Join-Path $env:GITHUB_WORKSPACE "dist"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+
+          $editor = "target/x86_64-pc-windows-msvc/release/rynthv.exe"
+          $cli = "target/x86_64-pc-windows-msvc/release/rynthv-synth.exe"
+
+          if (!(Test-Path $editor)) {
+            throw "Editor executable was not produced: $editor"
+          }
+
+          Copy-Item $editor (Join-Path $dist "rynthv.exe")
+          if (Test-Path $cli) {
+            Copy-Item $cli (Join-Path $dist "rynthv-synth.exe")
+          }
+
+          Copy-Item "README.md" $dist
+          Copy-Item "LICENSE" $dist
+          Compress-Archive -Path "$dist/*" -DestinationPath "rynthv-windows-x64.zip" -Force
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: rynthv-windows-x64
+          path: rynthv-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
